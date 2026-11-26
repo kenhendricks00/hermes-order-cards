@@ -35,7 +35,7 @@ def money(v):
 
 BRAND = {
     "mastercard": '<span class="chip mc"><i></i><i></i></span>',
-    "visa": '<span class="chip txt" style="color:#1a1f71;font-style:italic">VISA</span>',
+    "visa": '<span class="chip txt" style="color:var(--foreground);font-style:italic">VISA</span>',
     "amex": '<span class="chip txt" style="color:#2e77bb">AMEX</span>',
     "discover": '<span class="chip txt" style="color:#e55c20">DISC</span>',
 }
@@ -96,6 +96,43 @@ details.pk[open]>summary .ud{transform:rotate(180deg)}
 .st b{color:var(--foreground);font-weight:600}
 .btns.done{display:none}
 .gc.sent .btns{opacity:.5;pointer-events:none}
+
+/* Grok-style layout: stacked header, items row, labelled Summary / Ship to / Pay with sections. */
+.gc{padding:16px 18px 14px;border-radius:22px;font-size:14.5px}
+.hd{display:grid;grid-template-columns:22px minmax(0,1fr);column-gap:10px;row-gap:1px;align-items:center;margin-bottom:14px}
+.hd .ic{width:22px;height:22px;border-radius:6px;font-size:12px}
+.hd .mn{font-size:15px;font-weight:600}
+.hd .dm{grid-column:2;font-size:14px}
+details.its>summary{padding:2px 0 12px}
+.its .th span{width:22px;height:22px;border-radius:5px;margin-right:-5px;font-size:13px;box-shadow:0 0 0 1.5px var(--g-bg)}
+.its .cnt{margin-left:11px;font-weight:600;font-size:15px}
+.its .chev{margin-right:4px}
+details.its[open]{border-bottom:1px solid color-mix(in srgb,var(--foreground) 11%,transparent);margin-bottom:2px}
+.its .items{padding:0 0 10px}
+.it{display:grid;grid-template-columns:40px minmax(0,1fr) auto;gap:12px;align-items:center;padding:5px 0;font-size:14.5px}
+.it .ti{width:40px;height:40px;border-radius:8px;overflow:hidden;display:grid;place-items:center;font-size:22px;
+ background:color-mix(in srgb,var(--foreground) 92%,transparent)}
+.it .ti img{width:100%;height:100%;object-fit:cover}
+.it .nm{min-width:0}.it .n1{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.it .de{display:block;color:var(--muted-foreground);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.it .pr{font-variant-numeric:tabular-nums}
+.sec{display:grid;grid-template-columns:92px minmax(0,1fr);gap:0 8px;padding:12px 0}
+.sec+.sec,.sec.top{border-top:1px solid color-mix(in srgb,var(--foreground) 11%,transparent)}
+.sec>.k{color:var(--muted-foreground);padding-top:1px}
+.sv .row{padding:3px 0 4px;color:var(--foreground)}
+.sv .row b{opacity:1}
+.sv .tot{padding-top:4px;font-weight:600}
+.sec.pkw{display:block;padding:6px 0}
+.pk>summary,div.pk{grid-template-columns:92px minmax(0,1fr) 14px;padding:6px 8px;align-items:start}
+.pk .ud{align-self:center}.pk .k{padding-top:1px}
+.pk .v2{overflow-wrap:anywhere}
+.ops{margin-left:100px}
+.chip{width:32px;height:22px;border-radius:5px;margin-right:9px;background:color-mix(in srgb,var(--foreground) 8%,transparent);
+ box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--foreground) 14%,transparent)}
+.chip.mc i{width:10px;height:10px}.chip.mc i+i{margin-left:-4px}
+.dots{letter-spacing:.5px;margin-right:5px}
+.ft{color:var(--muted-foreground);font-size:13.5px;padding-top:12px;border-top:1px solid color-mix(in srgb,var(--foreground) 11%,transparent)}
+.btns{margin-top:12px}
 """
 
 DONE_CSS = """
@@ -107,6 +144,7 @@ DONE_CSS = """
 .gc.done[open]>summary.pill .ud:before{transform:rotate(225deg);top:-1px}
 .gc.done[open]>summary.pill .ud:after{transform:rotate(45deg);bottom:-1px}
 .gc.done .body{padding:4px 20px 16px}
+.gc.done .body>.hd{display:none}
 """
 
 # Pill text colour follows the pill's real background, so hosts that don't define --card
@@ -117,6 +155,22 @@ CONTRAST_JS = """<script>(function(){function fix(){document.querySelectorAll('.
  b.style.color=c;b.querySelectorAll('.chev').forEach(v=>v.style.borderColor=c)})}
 addEventListener('DOMContentLoaded',fix);addEventListener('load',fix);setTimeout(fix,300)})()</script>"""
 
+# Hermes inline previews size from documentElement.scrollHeight, which never drops below the frame's
+# current height. Report the card's real height through the documented inline-preview size message
+# (token read from the host's injected script) so collapsing never leaves a gap. No token, no message.
+FIT_JS = """<script>(function(){
+function tok(){for(const s of document.scripts){const m=/var t=("[^"]+")/.exec(s.textContent||'');
+ if(m&&/hermes-inline-preview-size/.test(s.textContent))return JSON.parse(m[1]);}return null}
+function fit(){const t=tok();const el=document.querySelector('.gc');if(!t||!el)return;
+ const h=Math.ceil(el.getBoundingClientRect().bottom+window.scrollY+2);
+ if(Math.abs(window.innerHeight-Math.max(120,h))>2)parent.postMessage({type:'hermes-inline-preview-size',token:t,height:h},'*')}
+addEventListener('load',()=>{fit();[100,300,700,1500].forEach(ms=>setTimeout(fit,ms))});
+addEventListener('resize',()=>setTimeout(fit,50));
+document.addEventListener('toggle',()=>{requestAnimationFrame(fit);setTimeout(fit,250)},true);
+if(window.ResizeObserver){const ro=new ResizeObserver(()=>fit());const go=()=>{const el=document.querySelector('.gc');el&&ro.observe(el)};document.readyState==='loading'?addEventListener('DOMContentLoaded',go):go()}
+})()</script>"""
+CONTRAST_JS = CONTRAST_JS + FIT_JS
+
 STAGES = ["confirmed", "preparing", "on_the_way", "delivered"]
 STAGE_TITLE = {"confirmed": "Confirmed!", "preparing": "Preparing your order", "on_the_way": "On the way", "delivered": "Delivered"}
 TRACK_CSS = """
@@ -124,7 +178,7 @@ TRACK_CSS = """
 .gc.tk>summary{list-style:none;cursor:pointer;display:block;padding:18px 20px 20px}
 .gc.tk>summary::-webkit-details-marker{display:none}
 .tk .hd{display:grid;grid-template-columns:30px minmax(0,1fr) auto;align-items:center;gap:2px 10px;margin:0 0 18px}
-.tk .hd .ic{grid-row:1 / 3}
+.tk .hd .ic{grid-row:1 / 3;width:30px;height:30px;font-size:15px}
 .tk .hd .mn{min-width:0;overflow-wrap:anywhere}
 .tk .hd .dm{grid-row:2;grid-column:2 / -1;min-width:0;overflow-wrap:anywhere}
 .tk .eta{grid-column:3;grid-row:1;font-weight:500;max-width:150px;text-align:right;overflow-wrap:anywhere}
@@ -200,10 +254,14 @@ def render(o, state):
     thumbs = "".join(
         f'<span><img src="{E(i["image"])}" alt=""></span>' if i.get("image") else f'<span>{E(i.get("emoji","\U0001F6CD"))}</span>'
         for i in items[:4])
+    def thumb(i):
+        return (f'<span class="ti"><img src="{E(i["image"])}" alt=""></span>' if i.get("image")
+                else f'<span class="ti">{E(i.get("emoji", "\U0001F6CD"))}</span>')
     rows_items = "".join(
-        f'<div class="it"><span class="nm">{("%d\u00d7 " % int(i["qty"])) if int(i.get("qty",1))>1 else ""}{E(i["name"])}'
-        f'{("<span class=de>"+E(i["detail"])+"</span>") if i.get("detail") else ""}</span>'
-        f'<span>{money(i["price"]*int(i.get("qty",1)))}</span></div>' for i in items)
+        f'<div class="it">{thumb(i)}<span class="nm"><span class="n1">'
+        f'{("%d\u00d7 " % int(i["qty"])) if int(i.get("qty", 1)) > 1 else ""}{E(i["name"])}</span>'
+        f'{("<span class=de>" + E(i["detail"]) + "</span>") if i.get("detail") else ""}</span>'
+        f'<span class="pr">{money(i["price"] * int(i.get("qty", 1)))}</span></div>' for i in items)
     lines = "".join(f'<div class="row"><span>{E(l["label"])}</span><b>{money(l["amount"])}</b></div>'
                     for l in o.get("lines", []))
     oid = o.get("order_id", "order")
@@ -222,8 +280,10 @@ def render(o, state):
     ship = o.get("ship_lines") or []
     ship_html = ""
     if ship:
-        first = (E(o["ship_name"]) + ", " if o.get("ship_name") else "") + E(ship[0])
-        rest = "".join(f'<div class="v2">{E(s)}</div>' for s in ship[1:])
+        if o.get("ship_name"):
+            first, rest = E(o["ship_name"]), f'<div class="v2">{E(", ".join(ship))}</div>'
+        else:
+            first, rest = E(ship[0]), "".join(f'<div class="v2">{E(x)}</div>' for x in ship[1:])
         ship_opts = [{"label": a, "prompt": f"For order {oid} with {merchant}, change the delivery address to {a} and send me the updated card."}
                      for a in o.get("ship_options", [])]
         ship_html = picker("ship", o.get("ship_label", "Ship to"), f"<div>{first}</div>{rest}", ship_opts,
@@ -234,7 +294,7 @@ def render(o, state):
                 for c in o.get("pay_options", [])]
     if o.get("pay_last4"):
         val = (f'{BRAND.get(o.get("pay_brand","card"), "<span class=chip>CARD</span>")}'
-               f'<span class="dots">\u00b7\u00b7\u00b7\u00b7</span>{E(o["pay_last4"])}')
+               f'<span class="dots">\u2022\u2022\u2022\u2022</span>{E(o["pay_last4"])}')
         pay = picker("pay", "Pay with", val, pay_opts, "Use a different card\u2026",
                      f"For order {oid} with {merchant}, I want to pay with a different card. Help me add it through the Hermes vault, never in chat.")
     elif o.get("pay_note"):
@@ -249,10 +309,21 @@ def render(o, state):
     elif state == "cancelled":
         footer = '<div class="st">Cancelled \u00b7 nothing was charged</div>'
     elif state == "approved":
-        footer = '<div class="st"><b>Approved</b> \u00b7 placing order\u2026</div>'
+        footer = '<div class="ft">Order submitted</div>'
     else:
         footer = (f'<div class="btns"><button class="btn cx" data-hermes-send="{E(cancel_prompt)}">Cancel</button>'
                   f'<button class="btn py" data-hermes-send="{E(pay_prompt)}">Pay {money(total)}</button></div>')
+
+    n_items = f"{count} item{'s' if count != 1 else ''}"
+    def grok_body(footer_html, kv_html):
+        return (f'<div class="hd">{icon}<span class="mn">{E(merchant)}</span><span class="dm">{E(o.get("domain", ""))}</span></div>'
+                f'<details class="its"><summary><span class="th">{thumbs}</span><span class="cnt">{n_items}</span>'
+                f'<span style="flex:1"></span><span class="chev"></span></summary><div class="items">{rows_items}</div></details>'
+                f'<div class="sec"><span class="k">Summary</span><div class="sv">'
+                f'<div class="row"><span>{n_items}</span><b>{money(subtotal)}</b></div>{lines}'
+                f'<div class="row tot"><span>Total</span><b>{money(total)}</b></div></div></div>'
+                f'{kv_html}{footer_html}')
+    kv = "".join(f'<div class="sec pkw">{x}</div>' for x in (ship_html, pay) if x)
     if state == "tracking":
         return render_tracking(o, icon, merchant, thumbs, count, subtotal, rows_items, lines, total)
     if state in ("placed", "cancelled"):
@@ -261,23 +332,13 @@ def render(o, state):
             num = "#" + num
         status = (f"Order placed \u00b7 {E(num)}" if state == "placed" and num
                   else "Order placed" if state == "placed" else "Cancelled \u00b7 not charged")
+        inner = grok_body("", kv)
         return f"""<style>{CSS}{DONE_CSS}</style>
 <details class="gc done"><summary class="pill">{icon}<span class="mn">{E(merchant)}</span><span class="dm st2">{status}</span><span class="ud"></span></summary>
- <div class="body"><details><summary><span class="th">{thumbs}</span><span class="cnt">{count} item{'s' if count!=1 else ''}</span>
-  <span class="sub">{money(subtotal)}</span><span class="chev"></span></summary><div class="items">{rows_items}</div></details>
- {lines}
- <div class="row tot"><span>Total</span><b>{money(total)}</b></div></div>
+ <div class="body">{inner}</div>
 </details>{CONTRAST_JS}"""
     return f"""<style>{CSS}</style>
-<div class="gc" id="gc">
- <div class="hd">{icon}<span class="mn">{E(merchant)}</span><span class="dm">{E(o.get("domain",""))}</span></div>
- <details><summary><span class="th">{thumbs}</span><span class="cnt">{count} item{'s' if count!=1 else ''}</span>
-  <span class="sub">{money(subtotal)}</span><span class="chev"></span></summary><div class="items">{rows_items}</div></details>
- {lines}
- <div class="row tot"><span>Total</span><b>{money(total)}</b></div>
- {('<div class="hr"></div><div class="kv">' + ship_html + pay + '</div>') if (ship_html or pay) else ''}
- {footer}
-</div>
+<div class="gc" id="gc">{grok_body(footer, kv)}</div>
 <script>document.querySelectorAll('#gc .btn').forEach(b=>b.addEventListener('click',()=>{{document.getElementById('gc').classList.add('sent')}}));</script>
 {CONTRAST_JS}"""
 

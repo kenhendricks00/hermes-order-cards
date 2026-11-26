@@ -20,9 +20,14 @@ collapses into a pill, "Corner Cafe  Order placed · #1042", that expands to
 show the items, fees and total. Use the cancelled state only before submission
 and when no charge was made; its label is not proof from a payment processor.
 
-| Approval card | Pickers open |
-| --- | --- |
-| ![Pending order card](docs/pending.png) | ![Ship to picker open](docs/pending-pickers.png) |
+The layout follows Grok Bot's order card: merchant and domain, an expandable
+item row with thumbnails, then labelled **Summary**, **Ship to** and **Pay with**
+sections separated by dividers. After you tap Pay the buttons are replaced by a
+quiet "Order submitted" line.
+
+| Approval card | Pickers open | Submitted |
+| --- | --- | --- |
+| ![Pending order card](docs/pending.png) | ![Ship to picker open](docs/pending-pickers.png) | ![Submitted card](docs/submitted.png) |
 
 | Placed (collapsed) | Placed (expanded) | Cancelled |
 | --- | --- | --- |
@@ -86,7 +91,7 @@ python skills/order-cards/scripts/order_card.py order.json -o card.html --state 
 ::preview{file="card.html" height="120"}
 ```
 
-States: `pending` (default, with buttons), `approved` (placing the order),
+States: `pending` (default, with buttons), `approved` (shows "Order submitted" while the agent places it),
 `placed`, `cancelled`, `tracking`. Tracking requires an explicitly supplied
 `stage`; missing or unsupported stages are rejected rather than invented.
 The order JSON schema is in the script's docstring, and
@@ -164,13 +169,16 @@ remember it.
   HTML file to the path it is given. It stores nothing else, keeps no
   credentials and has no background processes or telemetry.
 
-## Known limitation: frame height
+## Frame height
 
 Hermes Desktop sizes inline preview frames to their content but currently only
-grows them, so a tall card that turns into a short pill can leave empty space
-below it. The skill passes `height="120"` on the pill's `::preview` directive
-to keep the frame small, and a host sizing fix is proposed upstream in Hermes.
-The plugin does not touch the host frame itself.
+grows them, so a card that collapses (item list, pickers, placed pill) can leave
+empty space below it. The card reports its real height with the same
+`hermes-inline-preview-size` message the host injects, using the host's own
+token, so the frame shrinks back. Outside a Hermes preview no token exists and
+nothing is sent; this is the card's only frame message. The skill also passes
+`height="120"` on the pill's `::preview` directive, and a host fix is proposed
+upstream.
 
 ## Develop
 

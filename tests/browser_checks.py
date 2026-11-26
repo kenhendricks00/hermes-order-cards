@@ -16,7 +16,7 @@ def wrapper(fragment, dark, has_card):
 def main():
     checks = 0
     with sync_playwright() as p, tempfile.TemporaryDirectory() as tmp:
-        browser = p.chromium.launch(headless=True)
+        browser = p.chromium.launch(channel='msedge', headless=True)
         page = browser.new_page(viewport={'width': 390, 'height': 844}, device_scale_factor=1)
         # Prevent fixture image loads from reaching any remote host.
         page.route('http://**/*', lambda r: r.abort())
@@ -44,6 +44,19 @@ def main():
                         page.locator('details.pk > summary').first.click()
                         assert page.locator('details.pk').first.evaluate('(e)=>e.open')
                         assert page.locator('details.pk .op').first.is_visible()
+                    if not tracking:
+                        # Grok-style sections: labelled rows with visible dividers, item list expands.
+                        assert page.locator('.sec > .k').first.text_content() == 'Summary'
+                        if state in ('placed', 'cancelled'):
+                            page.locator('details.gc > summary').click()
+                        its = page.locator('details.its')
+                        its.locator('summary').click(); assert its.evaluate('(e)=>e.open')
+                        assert page.locator('.it .ti').count() == len(DEMO['items'])
+                        its.locator('summary').click()
+                        if state in ('placed', 'cancelled'):
+                            page.locator('details.gc > summary').click()
+                    if state == 'approved':
+                        assert page.locator('.ft').inner_text() == 'Order submitted'
                     if state in ('placed', 'cancelled') or tracking:
                         assert not page.locator('details.gc').evaluate('(e)=>e.open')
                         page.locator('details.gc > summary').click()

@@ -32,6 +32,27 @@ class OrderCardTests(unittest.TestCase):
         for line in DEMO['lines']:
             self.assertIn(card.money(line['amount']), pending)
 
+    def test_grok_layout(self):
+        # Summary / Ship to / Pay with sections, item count row inside Summary, submitted footer.
+        approved = card.render(DEMO, 'approved')
+        count = sum(int(i.get('qty', 1)) for i in DEMO['items'])
+        self.assertIn('<span class="k">Summary</span>', approved)
+        self.assertIn(f'<div class="row"><span>{count} item', approved)
+        self.assertIn('<div class="ft">Order submitted</div>', approved)
+        self.assertNotIn('placing order', approved)
+        for state in ('pending', 'approved', 'placed', 'cancelled'):
+            with self.subTest(state=state):
+                out = card.render(DEMO, state)
+                self.assertIn('class="its"', out)
+                self.assertIn('class="ti"', out)
+
+    def test_card_digits_and_size_message(self):
+        out = card.render(dict(DEMO, pay_brand='mastercard', pay_last4='4242'), 'approved')
+        self.assertIn('\u2022\u2022\u2022\u2022</span>4242', out)
+        # The only frame message is the documented inline preview size report.
+        self.assertEqual(out.count('postMessage'), 1)
+        self.assertIn("type:'hermes-inline-preview-size'", out)
+
     def test_four_tracking_stages(self):
         for stage in card.STAGES:
             with self.subTest(stage=stage):
