@@ -1,8 +1,8 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "order-cards",
-  "version": "1.0.0",
-  "description": "Purchase approval cards for Hermes checkouts: the agent stops before the final button and shows an inline card with the merchant's items, fees and total, Ship to and Pay with pickers, and Cancel / Pay buttons. After the order goes through it collapses into an 'Order placed' pill.",
+  "version": "1.1.0",
+  "description": "Purchase approval cards and delivery snapshots for Hermes checkouts. The skill tells the agent to show merchant totals before submission; Pay sends an approval instruction, not an enforced gate. Includes address/payment pickers, placed/cancelled pills, discrete tracking stages and readable button text on hosts without --card.",
   "author": {
     "name": "Kenneth Hendricks",
     "url": "https://github.com/kenhendricks00"

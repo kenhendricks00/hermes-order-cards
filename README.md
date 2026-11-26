@@ -4,7 +4,7 @@
 
 A purchase approval card for [Hermes Agent](https://github.com/NousResearch/hermes-agent).
 When your agent drives a checkout (food delivery, a store order, a ride, a
-booking), it stops before the final button and shows an inline card instead of
+booking), the skill tells it to stop before the final button and show an inline card instead of
 a wall of text:
 
 - merchant icon, name and domain
@@ -13,9 +13,12 @@ a wall of text:
 - tappable **Ship to** and **Pay with** pickers for switching address or card
 - **Cancel** and **Pay $X** buttons
 
-Nothing is bought until you tap Pay. Once the order goes through, the same card
+The skill tells the agent to submit only after you tap Pay on the card or give
+a clear yes; that approval is an instruction to the model, not a Hermes approval
+prompt or a technically enforced checkout gate. Once the order goes through, the same card
 collapses into a pill, "Corner Cafe  Order placed · #1042", that expands to
-show the items, fees and total. A cancelled order reads "Cancelled · not charged".
+show the items, fees and total. Use the cancelled state only before submission
+and when no charge was made; its label is not proof from a payment processor.
 
 | Approval card | Pickers open |
 | --- | --- |
@@ -30,11 +33,18 @@ The card is a plain HTML file shown with Hermes's built-in
 and the iPhone app. Its buttons use `data-hermes-send`, which sends a prompt
 back to the agent as your message.
 
-For deliveries there is also a tracking card: store, arrival time, the current
-stage, a short item summary, the order number and a progress bar from the store
-to your door. Tap it to see the items and total.
+For deliveries there is also a tracking snapshot: merchant, reported arrival
+text, current stage, item summary and order number. Four equal milestones mark
+confirmed, preparing, on the way and delivered. They indicate discrete stages,
+not courier GPS, distance, time remaining or an exact percentage completed.
+Tap to see items, total and any supplied observation time/source.
 
-![Tracking card](docs/tracking.png)
+![Demo tracking snapshot, not a real order](docs/tracking.png)
+
+The screenshot uses made-up demo data rendered locally in Chromium at phone
+width. It does not demonstrate live tracking, push updates or verified iPhone
+app behavior. The Pay label computes a readable foreground from its button
+background, including hosts without the `--card` theme variable.
 
 ## Install
 
@@ -77,7 +87,9 @@ python skills/order-cards/scripts/order_card.py order.json -o card.html --state 
 ```
 
 States: `pending` (default, with buttons), `approved` (placing the order),
-`placed`, `cancelled`. The order JSON schema is in the script's docstring, and
+`placed`, `cancelled`, `tracking`. Tracking requires an explicitly supplied
+`stage`; missing or unsupported stages are rejected rather than invented.
+The order JSON schema is in the script's docstring, and
 [`skills/order-cards/examples/demo-order.json`](skills/order-cards/examples/demo-order.json)
 is a complete example with made-up data. Try it locally:
 
@@ -95,10 +107,20 @@ python skills/order-cards/scripts/order_card.py order.json -o track.html --state
 ```
 
 Stages: `confirmed`, `preparing`, `on_the_way`, `delivered`. The card is a static
-snapshot. Hermes does not push live updates, so the skill tells the agent to
-check the order status a few times (at most three per order, stopping at
-delivered), re-render the same file and post a one-line update. It reads status
-from the merchant's own emails or order page and never guesses a stage.
+snapshot, not push updates. Only if the user wants tracking, the skill tells the
+agent to check at most three times per order: after confirmation, around pickup,
+and near the ETA. Stop at delivered. These checks are agent guidance; no
+background service or automatic scheduler is shipped.
+
+Use real merchant/courier email, SMS or status-page observations only, through
+available authorized tools. The plugin grants no mail/SMS access and does not
+schedule anything itself. Schedule follow-ups only if requested and a scheduling
+tool is available; cancel outstanding checks at delivered. Never fabricate a
+stage, ETA or courier. If a source cannot be read, retain the last known snapshot
+and report that it could not be refreshed. Omit unknown optional fields. Set
+`updated_at` to the actual observation time (include timezone when known) and
+`status_source` to a brief source label when available; do not put tokens or
+private status-page URLs into the card.
 
 ## Safety
 
@@ -129,9 +151,15 @@ remember it.
 - **Prompts it sends.** Card buttons send fixed prompts (Pay, Cancel, switch
   address, switch card) back to the agent as your message, only when you tap
   them.
-- **Network.** The plugin makes no network calls of its own. The rendered card
-  loads the merchant favicon from `www.google.com/s2/favicons` and item images
-  from the merchant's own image CDN, when the agent includes those URLs.
+- **Optional tracking sources and follow-ups.** If requested, the skill guides
+  the agent to read merchant/courier email or SMS using separately authorized
+  tools, or check a merchant status page with browser tools. Requested scheduled
+  checks require a separate scheduling tool. No inbox access, SMS integration,
+  scheduler or background tracking service is included in this package.
+- **Network.** The renderer makes no network calls of its own. Agent browser,
+  mail/SMS and scheduling tools have their own access and network behavior.
+  The rendered card loads the merchant favicon from `www.google.com/s2/favicons`
+  and item images from merchant image CDNs, when those URLs are supplied.
 - **Files.** The script reads the order JSON the agent writes and writes one
   HTML file to the path it is given. It stores nothing else, keeps no
   credentials and has no background processes or telemetry.
@@ -148,8 +176,21 @@ The plugin does not touch the host frame itself.
 
 ```bash
 git clone https://github.com/kenhendricks00/hermes-order-cards
-hermes plugins validate ./hermes-order-cards --install-deps
+cd hermes-order-cards
+python -m unittest discover -s tests -v
+hermes plugins validate . --install-deps
+# Optional developer-only check using an existing local Playwright installation:
+python tests/browser_checks.py
 ```
+
+The renderer and unit tests need only stdlib. Browser checks require Playwright
+and its local Chromium, not a remote browser. They block remote image requests
+and refresh the demo screenshot. The browser suite covers all eight states in
+light/dark mode with and without `--card`, computed Pay text, expand/collapse,
+escaping, desktop width and a print smoke test. It does not test payment,
+Hermes message delivery, scheduling, a real order or a physical phone. Money
+formatting and the consistency warning still use floats; they are not an
+accounting system.
 
 ## License
 

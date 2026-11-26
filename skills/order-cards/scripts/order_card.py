@@ -15,7 +15,11 @@ order.json keys (all money values are numbers in dollars):
   pay_brand? (mastercard|visa|amex|discover|card), pay_last4? ("4242"), pay_note? (shown when no last4),
   pay_options? ["Visa .... 1234"]
   order_id (stable id used in the Pay/Cancel prompts), test? (true -> the Pay prompt says do not submit)
-  order_number? (shown on the placed pill; --number overrides it)
+  order_number? (shown on the placed/tracking card; --number overrides it)
+  stage (required for tracking): confirmed|preparing|on_the_way|delivered
+  stage_title?, eta_label?, courier? (literal observed merchant text; omit unknowns)
+  updated_at? (observation timestamp), status_source? (brief source label, no private URL)
+  Tracking is a static snapshot of discrete stages, not GPS or completion percentage.
 
 Prints the written path. Show it with ::preview{file="<path>"} on its own line
 (add height="120" for the placed/cancelled pill).
@@ -37,7 +41,7 @@ BRAND = {
 }
 
 CSS = """
-.gc{--g-bg:color-mix(in srgb,var(--card) 92%,var(--foreground) 8%);max-width:440px;border-radius:26px;
+.gc{--g-bg:color-mix(in srgb,var(--card,transparent) 92%,var(--foreground) 8%);max-width:440px;border-radius:26px;
  background:var(--g-bg);border:1px solid color-mix(in srgb,var(--border) 70%,transparent);padding:18px 20px 18px;
  box-sizing:border-box;line-height:1.35;font-size:16px}
 .gc *{box-sizing:border-box}
@@ -119,9 +123,11 @@ TRACK_CSS = """
 .gc.tk{padding:0;border-radius:26px}
 .gc.tk>summary{list-style:none;cursor:pointer;display:block;padding:18px 20px 20px}
 .gc.tk>summary::-webkit-details-marker{display:none}
-.tk .hd{display:flex;align-items:center;gap:10px;margin:0 0 18px}
-.tk .hd .dm{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.tk .eta{font-weight:500;white-space:nowrap}
+.tk .hd{display:grid;grid-template-columns:30px minmax(0,1fr) auto;align-items:center;gap:2px 10px;margin:0 0 18px}
+.tk .hd .ic{grid-row:1 / 3}
+.tk .hd .mn{min-width:0;overflow-wrap:anywhere}
+.tk .hd .dm{grid-row:2;grid-column:2 / -1;min-width:0;overflow-wrap:anywhere}
+.tk .eta{grid-column:3;grid-row:1;font-weight:500;max-width:150px;text-align:right;overflow-wrap:anywhere}
 .tk h3{margin:0 0 6px;font-size:19px;font-weight:600}
 .tk .what{color:var(--muted-foreground);line-height:1.45}
 .tk .onum{color:var(--muted-foreground);opacity:.75;margin-top:6px}
@@ -145,26 +151,32 @@ HOME_I = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="cu
 
 
 def render_tracking(o, icon, merchant, thumbs, count, subtotal, rows_items, lines, total):
-    stage = o.get("stage", "confirmed")
+    stage = o.get("stage")
     if stage not in STAGES:
         raise SystemExit(f"stage must be one of {STAGES}")
     k = STAGES.index(stage)
-    mid_icon = [TAG_I, BAG_I, CAR_I, HOME_I][k]
-    # Store -> middle marker -> home. Segments fill as the order moves along.
-    frac = [0.12, 0.4, 0.72, 1.0][k]
-    home_on = k == 3
-    bar = (f'<div class="bar"><span class="nd on">{SEND_I}</span>'
-           f'<span class="ln on" style="flex:{frac}"></span>'
-           + ('' if home_on else f'<span class="nd on cur">{mid_icon}</span><span class="ln" style="flex:{1-frac}"></span>')
-           + f'<span class="nd{" on cur" if home_on else ""}">{HOME_I}</span></div>')
+    # Four equal milestones indicate discrete reported stages, not distance or time.
+    markers = []
+    for index, (name, glyph) in enumerate(zip(STAGES, (TAG_I, BAG_I, CAR_I, HOME_I))):
+        if index:
+            markers.append(f'<span class="ln{" on" if index <= k else ""}"></span>')
+        classes = "nd" + (" on" if index <= k else "") + (" cur" if index == k else "")
+        markers.append(f'<span class="{classes}" title="{E(STAGE_TITLE[name])}">{glyph}</span>')
+    bar = '<div class="bar" aria-label="Order stages">' + ''.join(markers) + '</div>'
+    bar += f'<div class="upd">Stage indicator: {k + 1} of 4 stages (not distance or time)</div>'
     items = o.get("items", [])
     first = items[0]["name"] if items else "Your order"
-    more = count - int(items[0].get("qty", 1)) if items else 0
-    what = E(first) + (f" and {more} more" if more > 0 else "")
+    first_qty = int(items[0].get("qty", 1)) if items else 0
+    more = count - first_qty
+    what = (f"{first_qty}× " if first_qty > 1 else "") + E(first)
+    what += f" and {more} more" if more > 0 else ""
+    home_on = k == 3
     eta = o.get("eta_label") or ("Delivered" if home_on else "")
     num = f'<div class="onum">Order {E(str(o["order_number"]))}</div>' if o.get("order_number") else ""
     by = f'<div class="by">{E(o["courier"])}</div>' if o.get("courier") else ""
-    upd = f'<div class="upd">Updated {E(o["updated_at"])}</div>' if o.get("updated_at") else ""
+    upd = f'<div class="upd">Observed {E(o["updated_at"])}</div>' if o.get("updated_at") else ""
+    if o.get("status_source"):
+        upd += f'<div class="upd">Source: {E(o["status_source"])}</div>'
     return f"""<style>{CSS}{DONE_CSS}{TRACK_CSS}</style>
 <details class="gc tk"><summary>
  <div class="hd">{icon}<span class="mn">{E(merchant)}</span><span class="dm">{E(o.get("domain",""))}</span><span class="eta">{E(eta)}</span></div>

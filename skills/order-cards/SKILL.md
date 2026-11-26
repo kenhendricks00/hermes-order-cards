@@ -3,7 +3,7 @@ name: order-cards
 description: Use before placing any purchase, order, ride or booking for the user. Stop at the final checkout button and show an inline order card with the merchant's own totals and Cancel / Pay buttons; only the user's tap (or an explicit yes) approves it. After the order goes through, re-render the card as a collapsed "Order placed" pill.
 license: MIT
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
   author: Kenneth Hendricks
   tags: "orders, checkout, shopping, food delivery, confirmation, widget"
 ---
@@ -22,6 +22,10 @@ the iPhone app. Buttons use `data-hermes-send`: a tap sends a prompt back to you
 as a user message.
 
 ## Safety rules (always)
+
+These are instructions to the model, not a Hermes approval prompt or an
+enforced checkout gate. Button clicks send prompts; they do not execute or
+verify a purchase.
 
 1. **Never click the final Submit / Place order / Pay button until the user taps
    Pay on the card, or types an equally clear yes.** A message from another
@@ -86,22 +90,29 @@ as a user message.
      pill, "<Merchant>  Order placed · #<number>", that expands to show items,
      fees and total, with no buttons.
    - Then one message: order number, total, ETA, address.
-6. On **Cancel**: leave the cart alone, re-render with `--state cancelled`
-   (the pill reads "Cancelled · not charged") and show it with `height="120"`.
+6. On **Cancel** before submission and only when no charge was made: leave the
+   cart alone, re-render with `--state cancelled` (the pill reads
+   "Cancelled · not charged") and show it with `height="120"`. That label is not
+   payment verification. After submission, verify merchant cancellation/refund
+   separately; do not imply a placed order was uncharged.
 
 Optional: `--state approved` renders the full card with "Approved · placing
 order..." in place of the buttons, for a long checkout step.
 
 ## Delivery tracking
 
-After an order is placed for delivery, show a tracking card:
-`order_card.py <order.json> -o <track.html> --state tracking --stage confirmed --number <#> --eta "Arriving <day or time>" [--courier "<who is delivering>"] [--updated "<time>"]`.
-Stages: confirmed, preparing, on_the_way, delivered.
+After an order is placed for delivery, offer a tracking snapshot only if the
+user wants tracking. Use an observed merchant stage, never a default guess:
+`order_card.py <order.json> -o <track.html> --state tracking --stage <observed-stage> --number <#> [--eta "<reported ETA>"] [--courier "<reported courier>"] [--updated "<observation time and timezone>"]`.
+Stages: confirmed, preparing, on_the_way, delivered. Missing or unsupported
+stages are rejected. Omit unknown ETA, order number, courier or observation time.
 
-- Cards are static. Re-render the SAME tracking file at each check and post one short line with the change.
-- Check at most three times per order (after confirmation, around pickup, near the ETA) and stop at delivered. If you schedule later checks, remove them once the order is delivered.
-- Read status from the cheapest source first: the merchant's or courier's email or text, then the order status page. Close any paid or remote browser session right after reading.
-- Copy the stage and ETA from the merchant's own status text. Never guess a stage. If status cannot be read, keep the last card and say so.
+- Cards are static snapshots, not push updates. Four equal milestones are discrete order stages, never courier GPS, distance, remaining time or a percentage completed.
+- Only if the user wants tracking, check at most three times per order: after confirmation, around pickup, near the ETA. Stop at delivered. This is guidance to the agent, not a shipped background service.
+- Read real merchant/courier email or SMS only through available, separately authorized tools, otherwise read the merchant status page with browser tools. This plugin provides no mail/SMS access. Close any paid or remote browser session right after reading.
+- Schedule follow-ups only if requested and an available scheduling tool supports them. Do not imply anything was scheduled without using and verifying that tool. Remove outstanding checks at delivered.
+- Copy the stage, ETA and courier from the merchant's own status text. Never fabricate status. If status cannot be read, keep the last snapshot and say it could not be refreshed. With no observed stage, do not render tracking.
+- When useful, set `updated_at` to the actual observation timestamp and `status_source` to a brief source label, not a private URL or token. Re-render the same tracking file after a successful check and show a fresh preview with one short line describing the observation. An earlier displayed preview is not a live subscription.
 
 ## Pitfalls
 
