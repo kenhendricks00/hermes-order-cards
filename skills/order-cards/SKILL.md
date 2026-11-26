@@ -92,6 +92,17 @@ as a user message.
 Optional: `--state approved` renders the full card with "Approved · placing
 order..." in place of the buttons, for a long checkout step.
 
+## Delivery tracking
+
+After an order is placed for delivery, show a tracking card:
+`order_card.py <order.json> -o <track.html> --state tracking --stage confirmed --number <#> --eta "Arriving <day or time>" [--courier "<who is delivering>"] [--updated "<time>"]`.
+Stages: confirmed, preparing, on_the_way, delivered.
+
+- Cards are static. Re-render the SAME tracking file at each check and post one short line with the change.
+- Check at most three times per order (after confirmation, around pickup, near the ETA) and stop at delivered. If you schedule later checks, remove them once the order is delivered.
+- Read status from the cheapest source first: the merchant's or courier's email or text, then the order status page. Close any paid or remote browser session right after reading.
+- Copy the stage and ETA from the merchant's own status text. Never guess a stage. If status cannot be read, keep the last card and say so.
+
 ## Pitfalls
 
 - The placed and cancelled pills are short. Pass `height="120"` on the

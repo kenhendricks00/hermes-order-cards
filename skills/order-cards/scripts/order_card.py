@@ -105,6 +105,78 @@ DONE_CSS = """
 .gc.done .body{padding:4px 20px 16px}
 """
 
+# Pill text colour follows the pill's real background, so hosts that don't define --card
+# (e.g. some mobile apps) don't end up with white text on a white button.
+CONTRAST_JS = """<script>(function(){function fix(){document.querySelectorAll('.py,.xp,.sp,.sd').forEach(b=>{
+ const m=getComputedStyle(b).backgroundColor.match(/[\\d.]+/g);if(!m||m.length<3||(m[3]!==undefined&&+m[3]<0.5))return;
+ const L=(0.299*m[0]+0.587*m[1]+0.114*m[2])/255;const c=L>0.6?'#0b0b0c':'#ffffff';
+ b.style.color=c;b.querySelectorAll('.chev').forEach(v=>v.style.borderColor=c)})}
+addEventListener('DOMContentLoaded',fix);addEventListener('load',fix);setTimeout(fix,300)})()</script>"""
+
+STAGES = ["confirmed", "preparing", "on_the_way", "delivered"]
+STAGE_TITLE = {"confirmed": "Confirmed!", "preparing": "Preparing your order", "on_the_way": "On the way", "delivered": "Delivered"}
+TRACK_CSS = """
+.gc.tk{padding:0;border-radius:26px}
+.gc.tk>summary{list-style:none;cursor:pointer;display:block;padding:18px 20px 20px}
+.gc.tk>summary::-webkit-details-marker{display:none}
+.tk .hd{display:flex;align-items:center;gap:10px;margin:0 0 18px}
+.tk .hd .dm{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tk .eta{font-weight:500;white-space:nowrap}
+.tk h3{margin:0 0 6px;font-size:19px;font-weight:600}
+.tk .what{color:var(--muted-foreground);line-height:1.45}
+.tk .onum{color:var(--muted-foreground);opacity:.75;margin-top:6px}
+.tk .by{color:var(--muted-foreground);font-size:13.5px;margin-top:2px}
+.bar{display:flex;align-items:center;gap:0;margin-top:20px}
+.bar .nd{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;flex:none;color:var(--muted-foreground);
+ box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--foreground) 18%,transparent)}
+.bar .nd.on{background:#22a06b;color:#fff;box-shadow:none}
+.bar .nd.cur{width:36px;height:36px}
+.bar .ln{flex:1;height:6px;background:color-mix(in srgb,var(--foreground) 14%,transparent)}
+.bar .ln.on{background:#22a06b}
+.bar .ln:first-of-type{border-radius:3px 0 0 3px}
+.tk .body{padding:0 20px 18px}
+.tk .upd{color:var(--muted-foreground);font-size:12.5px;margin-top:10px}
+"""
+SEND_I = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M21 3 3 10.5l7.5 3L14 21z"/><path d="m10.5 13.5 4-4"/></svg>'
+TAG_I = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9zm5-5.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z"/></svg>'
+BAG_I = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M5 8h14l-1 12H6z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></svg>'
+CAR_I = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M5 16V11l2-5h10l2 5v5z"/><circle cx="8" cy="16.5" r="1.6"/><circle cx="16" cy="16.5" r="1.6"/></svg>'
+HOME_I = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 11 12 4l8 7v9h-5v-6H9v6H4z"/></svg>'
+
+
+def render_tracking(o, icon, merchant, thumbs, count, subtotal, rows_items, lines, total):
+    stage = o.get("stage", "confirmed")
+    if stage not in STAGES:
+        raise SystemExit(f"stage must be one of {STAGES}")
+    k = STAGES.index(stage)
+    mid_icon = [TAG_I, BAG_I, CAR_I, HOME_I][k]
+    # Store -> middle marker -> home. Segments fill as the order moves along.
+    frac = [0.12, 0.4, 0.72, 1.0][k]
+    home_on = k == 3
+    bar = (f'<div class="bar"><span class="nd on">{SEND_I}</span>'
+           f'<span class="ln on" style="flex:{frac}"></span>'
+           + ('' if home_on else f'<span class="nd on cur">{mid_icon}</span><span class="ln" style="flex:{1-frac}"></span>')
+           + f'<span class="nd{" on cur" if home_on else ""}">{HOME_I}</span></div>')
+    items = o.get("items", [])
+    first = items[0]["name"] if items else "Your order"
+    more = count - int(items[0].get("qty", 1)) if items else 0
+    what = E(first) + (f" and {more} more" if more > 0 else "")
+    eta = o.get("eta_label") or ("Delivered" if home_on else "")
+    num = f'<div class="onum">Order {E(str(o["order_number"]))}</div>' if o.get("order_number") else ""
+    by = f'<div class="by">{E(o["courier"])}</div>' if o.get("courier") else ""
+    upd = f'<div class="upd">Updated {E(o["updated_at"])}</div>' if o.get("updated_at") else ""
+    return f"""<style>{CSS}{DONE_CSS}{TRACK_CSS}</style>
+<details class="gc tk"><summary>
+ <div class="hd">{icon}<span class="mn">{E(merchant)}</span><span class="dm">{E(o.get("domain",""))}</span><span class="eta">{E(eta)}</span></div>
+ <h3>{E(o.get("stage_title") or STAGE_TITLE[stage])}</h3><div class="what">{what}</div>{num}{by}
+ {bar}</summary>
+ <div class="body"><details><summary><span class="th">{thumbs}</span><span class="cnt">{count} item{'s' if count!=1 else ''}</span>
+  <span class="sub">{money(subtotal)}</span><span class="chev"></span></summary><div class="items">{rows_items}</div></details>
+ {lines}
+ <div class="row tot"><span>Total</span><b>{money(total)}</b></div>{upd}</div>
+</details>{CONTRAST_JS}"""
+
+
 def render(o, state):
     merchant = o.get("merchant", "Order")
     accent = o.get("accent", "#444")
@@ -169,6 +241,8 @@ def render(o, state):
     else:
         footer = (f'<div class="btns"><button class="btn cx" data-hermes-send="{E(cancel_prompt)}">Cancel</button>'
                   f'<button class="btn py" data-hermes-send="{E(pay_prompt)}">Pay {money(total)}</button></div>')
+    if state == "tracking":
+        return render_tracking(o, icon, merchant, thumbs, count, subtotal, rows_items, lines, total)
     if state in ("placed", "cancelled"):
         num = str(o.get("order_number") or "")
         if num and not num.startswith("#"):
@@ -181,7 +255,7 @@ def render(o, state):
   <span class="sub">{money(subtotal)}</span><span class="chev"></span></summary><div class="items">{rows_items}</div></details>
  {lines}
  <div class="row tot"><span>Total</span><b>{money(total)}</b></div></div>
-</details>"""
+</details>{CONTRAST_JS}"""
     return f"""<style>{CSS}</style>
 <div class="gc" id="gc">
  <div class="hd">{icon}<span class="mn">{E(merchant)}</span><span class="dm">{E(o.get("domain",""))}</span></div>
@@ -192,18 +266,26 @@ def render(o, state):
  {('<div class="hr"></div><div class="kv">' + ship_html + pay + '</div>') if (ship_html or pay) else ''}
  {footer}
 </div>
-<script>document.querySelectorAll('#gc .btn').forEach(b=>b.addEventListener('click',()=>{{document.getElementById('gc').classList.add('sent')}}));</script>"""
+<script>document.querySelectorAll('#gc .btn').forEach(b=>b.addEventListener('click',()=>{{document.getElementById('gc').classList.add('sent')}}));</script>
+{CONTRAST_JS}"""
 
 def main():
     ap = argparse.ArgumentParser(description="Render an order approval card as inline HTML.")
     ap.add_argument("order_json")
     ap.add_argument("-o", "--out")
-    ap.add_argument("--state", default="pending", choices=["pending", "approved", "placed", "cancelled"])
+    ap.add_argument("--state", default="pending", choices=["pending", "approved", "placed", "tracking", "cancelled"])
+    ap.add_argument("--stage", choices=STAGES, help="tracking: confirmed, preparing, on_the_way, delivered")
+    ap.add_argument("--eta", help='tracking: header text, e.g. "Arriving Thu, Nov 26"')
+    ap.add_argument("--courier", help='tracking: e.g. "Courier is delivering"')
+    ap.add_argument("--updated", help='tracking: e.g. "1:42 PM"')
     ap.add_argument("--number", help="merchant order number shown on the placed card")
     a = ap.parse_args()
     o = json.load(open(a.order_json, encoding="utf-8"))
     if a.number:
         o["order_number"] = a.number
+    for key, val in (("stage", a.stage), ("eta_label", a.eta), ("courier", a.courier), ("updated_at", a.updated)):
+        if val:
+            o[key] = val
     calc = round(sum(i["price"] * int(i.get("qty", 1)) for i in o.get("items", [])) + sum(l["amount"] for l in o.get("lines", [])), 2)
     if abs(calc - o["total"]) > 0.011:
         print(f"WARNING: items+lines = {calc:.2f} but total = {o['total']:.2f}", file=sys.stderr)

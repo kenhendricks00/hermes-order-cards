@@ -30,6 +30,12 @@ The card is a plain HTML file shown with Hermes's built-in
 and the iPhone app. Its buttons use `data-hermes-send`, which sends a prompt
 back to the agent as your message.
 
+For deliveries there is also a tracking card: store, arrival time, the current
+stage, a short item summary, the order number and a progress bar from the store
+to your door. Tap it to see the items and total.
+
+![Tracking card](docs/tracking.png)
+
 ## Install
 
 ```bash
@@ -80,6 +86,19 @@ python skills/order-cards/scripts/order_card.py skills/order-cards/examples/demo
 ```
 
 The script uses only the Python standard library.
+
+### Delivery tracking
+
+```bash
+python skills/order-cards/scripts/order_card.py order.json -o track.html --state tracking \
+  --stage on_the_way --number 1042 --eta "Arriving Today" --courier "Courier is delivering" --updated "12:10 PM"
+```
+
+Stages: `confirmed`, `preparing`, `on_the_way`, `delivered`. The card is a static
+snapshot. Hermes does not push live updates, so the skill tells the agent to
+check the order status a few times (at most three per order, stopping at
+delivered), re-render the same file and post a one-line update. It reads status
+from the merchant's own emails or order page and never guesses a stage.
 
 ## Safety
 
