@@ -1,0 +1,215 @@
+#!/usr/bin/env python3
+"""Render a purchase approval card (or its placed/cancelled pill) as an inline HTML widget.
+
+Usage:
+  python order_card.py order.json [-o out.html] [--state pending|approved|placed|cancelled] [--number 123]
+
+order.json keys (all money values are numbers in dollars):
+  merchant, domain, icon (optional URL; else letter badge), accent (optional hex)
+  items: [{name, detail?, price, qty?, image? (URL), emoji?}]
+  subtotal? (defaults to the sum of items)
+  lines: [{label, amount}]   fee/discount rows in display order (discounts negative)
+  total
+  ship_label? ("Ship to" / "Deliver to" / "Pickup at"), ship_name?,
+  ship_lines: ["123 Example St", "Springfield, IL 62701, US"], ship_options? [one-line strings]
+  pay_brand? (mastercard|visa|amex|discover|card), pay_last4? ("4242"), pay_note? (shown when no last4),
+  pay_options? ["Visa .... 1234"]
+  order_id (stable id used in the Pay/Cancel prompts), test? (true -> the Pay prompt says do not submit)
+  order_number? (shown on the placed pill; --number overrides it)
+
+Prints the written path. Show it with ::preview{file="<path>"} on its own line
+(add height="120" for the placed/cancelled pill).
+No network access, no files read besides order.json, nothing stored.
+"""
+import argparse, html, json, os, sys
+
+E = html.escape
+
+def money(v):
+    s = f"${abs(v):,.2f}"
+    return ("\u2212" + s) if v < 0 else s
+
+BRAND = {
+    "mastercard": '<span class="chip mc"><i></i><i></i></span>',
+    "visa": '<span class="chip txt" style="color:#1a1f71;font-style:italic">VISA</span>',
+    "amex": '<span class="chip txt" style="color:#2e77bb">AMEX</span>',
+    "discover": '<span class="chip txt" style="color:#e55c20">DISC</span>',
+}
+
+CSS = """
+.gc{--g-bg:color-mix(in srgb,var(--card) 92%,var(--foreground) 8%);max-width:440px;border-radius:26px;
+ background:var(--g-bg);border:1px solid color-mix(in srgb,var(--border) 70%,transparent);padding:18px 20px 18px;
+ box-sizing:border-box;line-height:1.35;font-size:16px}
+.gc *{box-sizing:border-box}
+.hd{display:flex;align-items:center;gap:10px;margin-bottom:18px}
+.ic{width:30px;height:30px;border-radius:8px;overflow:hidden;display:grid;place-items:center;font-weight:700;
+ font-size:15px;color:#fff;flex:none;box-shadow:0 0 0 1px color-mix(in srgb,var(--foreground) 10%,transparent)}
+.ic img{width:100%;height:100%;object-fit:cover}
+.mn{font-weight:500;font-size:17px}.dm{color:var(--muted-foreground);font-size:16px}
+details{margin:0}summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:10px;padding:2px 0 10px}
+summary::-webkit-details-marker{display:none}
+.th{display:flex}.th span{width:34px;height:34px;border-radius:9px;margin-right:-6px;display:grid;place-items:center;
+ background:color-mix(in srgb,var(--foreground) 92%,transparent);overflow:hidden;font-size:20px;
+ box-shadow:0 0 0 2px var(--g-bg)}
+.th span img{width:100%;height:100%;object-fit:cover}
+.cnt{margin-left:12px;flex:1}.sub{font-variant-numeric:tabular-nums}
+.chev{width:9px;height:9px;border-right:1.6px solid var(--muted-foreground);border-bottom:1.6px solid var(--muted-foreground);
+ transform:rotate(45deg) translateY(-3px);margin-left:8px;transition:transform .15s}
+details[open]>summary .chev{transform:rotate(225deg) translate(-2px,-1px)}
+.items{padding:0 0 8px}.it{display:flex;gap:10px;padding:6px 0;font-size:14px}
+.it .nm{flex:1}.it .de{color:var(--muted-foreground);font-size:12.5px;display:block}
+.row{display:flex;justify-content:space-between;padding:7px 0;color:var(--muted-foreground);font-variant-numeric:tabular-nums}
+.row b{font-weight:400;color:var(--foreground);opacity:.85}
+.tot{color:var(--foreground);font-weight:600;padding-top:9px}
+.tot b{opacity:1;font-weight:600}
+.hr{height:1px;background:color-mix(in srgb,var(--border) 90%,transparent);margin:14px 0}
+.kv{display:flex;flex-direction:column;gap:6px}
+.pk>summary,div.pk{list-style:none;display:grid;grid-template-columns:96px 1fr 14px;gap:8px;align-items:center;
+ padding:6px 8px;margin:0 -8px;border-radius:12px}
+.pk>summary{cursor:pointer}.pk>summary::-webkit-details-marker{display:none}
+.pk>summary:hover{background:color-mix(in srgb,var(--foreground) 6%,transparent)}
+.pk .k{color:var(--muted-foreground)}.pk .v2{color:var(--muted-foreground)}
+.ops{display:flex;flex-direction:column;gap:4px;margin:4px 0 6px 96px}
+.op{all:unset;cursor:pointer;padding:8px 12px;border-radius:10px;font-size:14px;
+ background:color-mix(in srgb,var(--foreground) 7%,transparent)}
+.op:hover{background:color-mix(in srgb,var(--foreground) 13%,transparent)}
+.op.more{color:var(--muted-foreground)}
+details.pk[open]>summary .ud{transform:rotate(180deg)}
+.ud{width:8px;height:14px;position:relative;opacity:.6}
+.ud:before,.ud:after{content:"";position:absolute;left:0;width:6px;height:6px;border-left:1.5px solid var(--foreground);border-top:1.5px solid var(--foreground)}
+.ud:before{top:0;transform:rotate(45deg)}.ud:after{bottom:0;transform:rotate(225deg)}
+.chip{display:inline-flex;align-items:center;justify-content:center;width:42px;height:26px;border-radius:6px;
+ background:color-mix(in srgb,var(--foreground) 12%,transparent);vertical-align:middle;margin-right:10px;font-size:11px;font-weight:800}
+.chip.mc i{width:13px;height:13px;border-radius:50%;display:block;background:#eb001b}
+.chip.mc i+i{background:#f79e1b;margin-left:-5px;mix-blend-mode:normal;opacity:.95}
+.dots{letter-spacing:1px;margin-right:6px}
+.btns{display:flex;justify-content:flex-end;gap:10px;margin-top:20px}
+.btn{border:none;border-radius:999px;padding:11px 20px;font:inherit;font-size:16px;cursor:pointer}
+.cx{background:color-mix(in srgb,var(--foreground) 12%,transparent);color:var(--foreground)}
+.py{background:var(--foreground);color:var(--card);font-weight:500}
+.btn:active{transform:scale(.97)}
+.st{margin-top:18px;text-align:right;color:var(--muted-foreground);font-size:14px}
+.st b{color:var(--foreground);font-weight:600}
+.btns.done{display:none}
+.gc.sent .btns{opacity:.5;pointer-events:none}
+"""
+
+DONE_CSS = """
+.gc.done{padding:0;border-radius:26px}
+.gc.done>summary.pill{list-style:none;cursor:pointer;display:flex;align-items:center;gap:10px;padding:16px 20px}
+.gc.done>summary.pill::-webkit-details-marker{display:none}
+.gc.done .st2{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gc.done[open]>summary.pill .ud{height:16px}
+.gc.done[open]>summary.pill .ud:before{transform:rotate(225deg);top:-1px}
+.gc.done[open]>summary.pill .ud:after{transform:rotate(45deg);bottom:-1px}
+.gc.done .body{padding:4px 20px 16px}
+"""
+
+def render(o, state):
+    merchant = o.get("merchant", "Order")
+    accent = o.get("accent", "#444")
+    icon = (f'<div class="ic"><img src="{E(o["icon"])}" alt=""></div>' if o.get("icon")
+            else f'<div class="ic" style="background:{E(accent)}">{E(merchant[:1])}</div>')
+    items = o.get("items", [])
+    count = sum(int(i.get("qty", 1)) for i in items)
+    subtotal = o.get("subtotal", round(sum(i["price"] * int(i.get("qty", 1)) for i in items), 2))
+    thumbs = "".join(
+        f'<span><img src="{E(i["image"])}" alt=""></span>' if i.get("image") else f'<span>{E(i.get("emoji","\U0001F6CD"))}</span>'
+        for i in items[:4])
+    rows_items = "".join(
+        f'<div class="it"><span class="nm">{("%d\u00d7 " % int(i["qty"])) if int(i.get("qty",1))>1 else ""}{E(i["name"])}'
+        f'{("<span class=de>"+E(i["detail"])+"</span>") if i.get("detail") else ""}</span>'
+        f'<span>{money(i["price"]*int(i.get("qty",1)))}</span></div>' for i in items)
+    lines = "".join(f'<div class="row"><span>{E(l["label"])}</span><b>{money(l["amount"])}</b></div>'
+                    for l in o.get("lines", []))
+    oid = o.get("order_id", "order")
+    pending = state == "pending"
+
+    def picker(key, label, value_html, options, other_label, other_prompt):
+        # A tappable row: opens a list of alternatives; each sends a prompt back to the agent.
+        if not pending:
+            return f'<div class="pk"><span class="k">{E(label)}</span><span>{value_html}</span><span></span></div>'
+        opts = "".join(
+            f'<button class="op" data-hermes-send="{E(op["prompt"])}">{E(op["label"])}</button>' for op in options)
+        opts += f'<button class="op more" data-hermes-send="{E(other_prompt)}">{E(other_label)}</button>'
+        return (f'<details class="pk" name="pk-{key}"><summary><span class="k">{E(label)}</span>'
+                f'<span>{value_html}</span><span class="ud"></span></summary><div class="ops">{opts}</div></details>')
+
+    ship = o.get("ship_lines") or []
+    ship_html = ""
+    if ship:
+        first = (E(o["ship_name"]) + ", " if o.get("ship_name") else "") + E(ship[0])
+        rest = "".join(f'<div class="v2">{E(s)}</div>' for s in ship[1:])
+        ship_opts = [{"label": a, "prompt": f"For order {oid} with {merchant}, change the delivery address to {a} and send me the updated card."}
+                     for a in o.get("ship_options", [])]
+        ship_html = picker("ship", o.get("ship_label", "Ship to"), f"<div>{first}</div>{rest}", ship_opts,
+                           "Use a different address\u2026",
+                           f"For order {oid} with {merchant}, I want to deliver to a different address. Ask me which one.")
+    pay = ""
+    pay_opts = [{"label": c, "prompt": f"For order {oid} with {merchant}, pay with {c} instead and send me the updated card."}
+                for c in o.get("pay_options", [])]
+    if o.get("pay_last4"):
+        val = (f'{BRAND.get(o.get("pay_brand","card"), "<span class=chip>CARD</span>")}'
+               f'<span class="dots">\u00b7\u00b7\u00b7\u00b7</span>{E(o["pay_last4"])}')
+        pay = picker("pay", "Pay with", val, pay_opts, "Use a different card\u2026",
+                     f"For order {oid} with {merchant}, I want to pay with a different card. Help me add it through the Hermes vault, never in chat.")
+    elif o.get("pay_note"):
+        pay = picker("pay", "Pay with", f'<span class="v2">{E(o["pay_note"])}</span>', pay_opts, "Add a card\u2026",
+                     f"For order {oid} with {merchant}, help me save a payment card in the Hermes vault, never in chat.")
+    total = o["total"]
+    test = " (TEST RUN: do not submit the order)" if o.get("test") else ""
+    pay_prompt = f"Approved: place order {oid} with {merchant} and pay {money(total)}.{test}"
+    cancel_prompt = f"Cancel order {oid} with {merchant}; do not place it."
+    if state == "placed":
+        footer = f'<div class="st"><b>Order placed</b> \u00b7 {money(total)}</div>'
+    elif state == "cancelled":
+        footer = '<div class="st">Cancelled \u00b7 nothing was charged</div>'
+    elif state == "approved":
+        footer = '<div class="st"><b>Approved</b> \u00b7 placing order\u2026</div>'
+    else:
+        footer = (f'<div class="btns"><button class="btn cx" data-hermes-send="{E(cancel_prompt)}">Cancel</button>'
+                  f'<button class="btn py" data-hermes-send="{E(pay_prompt)}">Pay {money(total)}</button></div>')
+    if state in ("placed", "cancelled"):
+        num = str(o.get("order_number") or "")
+        if num and not num.startswith("#"):
+            num = "#" + num
+        status = (f"Order placed \u00b7 {E(num)}" if state == "placed" and num
+                  else "Order placed" if state == "placed" else "Cancelled \u00b7 not charged")
+        return f"""<style>{CSS}{DONE_CSS}</style>
+<details class="gc done"><summary class="pill">{icon}<span class="mn">{E(merchant)}</span><span class="dm st2">{status}</span><span class="ud"></span></summary>
+ <div class="body"><details><summary><span class="th">{thumbs}</span><span class="cnt">{count} item{'s' if count!=1 else ''}</span>
+  <span class="sub">{money(subtotal)}</span><span class="chev"></span></summary><div class="items">{rows_items}</div></details>
+ {lines}
+ <div class="row tot"><span>Total</span><b>{money(total)}</b></div></div>
+</details>"""
+    return f"""<style>{CSS}</style>
+<div class="gc" id="gc">
+ <div class="hd">{icon}<span class="mn">{E(merchant)}</span><span class="dm">{E(o.get("domain",""))}</span></div>
+ <details><summary><span class="th">{thumbs}</span><span class="cnt">{count} item{'s' if count!=1 else ''}</span>
+  <span class="sub">{money(subtotal)}</span><span class="chev"></span></summary><div class="items">{rows_items}</div></details>
+ {lines}
+ <div class="row tot"><span>Total</span><b>{money(total)}</b></div>
+ {('<div class="hr"></div><div class="kv">' + ship_html + pay + '</div>') if (ship_html or pay) else ''}
+ {footer}
+</div>
+<script>document.querySelectorAll('#gc .btn').forEach(b=>b.addEventListener('click',()=>{{document.getElementById('gc').classList.add('sent')}}));</script>"""
+
+def main():
+    ap = argparse.ArgumentParser(description="Render an order approval card as inline HTML.")
+    ap.add_argument("order_json")
+    ap.add_argument("-o", "--out")
+    ap.add_argument("--state", default="pending", choices=["pending", "approved", "placed", "cancelled"])
+    ap.add_argument("--number", help="merchant order number shown on the placed card")
+    a = ap.parse_args()
+    o = json.load(open(a.order_json, encoding="utf-8"))
+    if a.number:
+        o["order_number"] = a.number
+    calc = round(sum(i["price"] * int(i.get("qty", 1)) for i in o.get("items", [])) + sum(l["amount"] for l in o.get("lines", [])), 2)
+    if abs(calc - o["total"]) > 0.011:
+        print(f"WARNING: items+lines = {calc:.2f} but total = {o['total']:.2f}", file=sys.stderr)
+    out = a.out or os.path.splitext(a.order_json)[0] + ".html"
+    open(out, "w", encoding="utf-8").write(render(o, a.state))
+    print(os.path.abspath(out))
+
+if __name__ == "__main__":
+    main()

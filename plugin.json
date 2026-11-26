@@ -1,0 +1,14 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "order-cards",
+  "version": "1.0.0",
+  "description": "Purchase approval cards for Hermes checkouts: the agent stops before the final button and shows an inline card with the merchant's items, fees and total, Ship to and Pay with pickers, and Cancel / Pay buttons. After the order goes through it collapses into an 'Order placed' pill.",
+  "author": {
+    "name": "Kenneth Hendricks",
+    "url": "https://github.com/kenhendricks00"
+  },
+  "homepage": "https://github.com/kenhendricks00/hermes-order-cards",
+  "repository": "https://github.com/kenhendricks00/hermes-order-cards",
+  "license": "MIT",
+  "keywords": ["orders", "checkout", "shopping", "food-delivery", "approval", "widget", "preview"]
+}

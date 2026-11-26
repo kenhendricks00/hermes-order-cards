@@ -1,0 +1,27 @@
+{
+  "order_id": "corner-cafe-demo-1",
+  "test": true,
+  "merchant": "Corner Cafe",
+  "domain": "cornercafe.example",
+  "accent": "#d97706",
+  "items": [
+    {"name": "Breakfast Bagel", "detail": "Egg, cheese, everything bagel", "price": 6.49, "emoji": "\ud83e\udd6f"},
+    {"name": "Iced Latte, 16 oz", "detail": "Oat milk", "price": 4.75, "emoji": "\ud83e\uddcb"},
+    {"name": "Blueberry Muffin", "price": 2.95, "qty": 2, "emoji": "\ud83e\uddc1"}
+  ],
+  "lines": [
+    {"label": "Promo FIRSTORDER", "amount": -3.00},
+    {"label": "Delivery fee \u00b7 ETA about 25 min", "amount": 2.49},
+    {"label": "Service fee", "amount": 1.99},
+    {"label": "Estimated tax", "amount": 1.47},
+    {"label": "Tip", "amount": 4.00}
+  ],
+  "total": 24.09,
+  "ship_label": "Deliver to",
+  "ship_name": "Alex Doe",
+  "ship_lines": ["123 Example St", "Springfield, IL 62701, US"],
+  "ship_options": ["456 Sample Ave, Springfield, IL 62702"],
+  "pay_brand": "visa",
+  "pay_last4": "4242",
+  "pay_options": ["Mastercard \u00b7\u00b7\u00b7\u00b7 4444"]
+}
