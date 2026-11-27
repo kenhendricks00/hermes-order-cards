@@ -243,6 +243,30 @@ def render_tracking(o, icon, merchant, thumbs, count, subtotal, rows_items, line
 </details>{CONTRAST_JS}"""
 
 
+def _strip_style(out):
+    return out.split("</style>", 1)[1].strip() if "</style>" in out else out
+
+
+def after_tap(o, state):
+    """Pending card only: swap to the next card the moment Pay or Cancel is tapped.
+
+    Pay becomes the 'Order submitted' card (approval sent, nothing placed yet) and
+    Cancel becomes the 'Cancelled' pill, so the chat never shows a frozen card. The
+    agent still re-renders the confirmed state once the merchant answers.
+    """
+    if state != "pending":
+        return ""
+    clean = {k: v for k, v in o.items() if k not in ("order_number",)}
+    return (f"<style>{DONE_CSS}</style>"
+            f'<template id="oc-approved">{_strip_style(render(clean, "approved"))}</template>'
+            f'<template id="oc-cancelled">{_strip_style(render(clean, "cancelled"))}</template>'
+            """<script>(function(){const gc=document.getElementById('gc');if(!gc)return;
+const swap=k=>setTimeout(()=>{const t=document.getElementById('oc-'+k);if(!t||gc.dataset.done)return;gc.dataset.done='1';
+ const f=t.content.cloneNode(true);f.querySelectorAll('script').forEach(x=>x.remove());gc.replaceWith(f)},120);
+gc.querySelectorAll('.btn.py').forEach(b=>b.addEventListener('click',()=>swap('approved')));
+gc.querySelectorAll('.btn.cx').forEach(b=>b.addEventListener('click',()=>swap('cancelled')));})()</script>""")
+
+
 def render(o, state):
     merchant = o.get("merchant", "Order")
     accent = o.get("accent", "#444")
@@ -340,7 +364,7 @@ def render(o, state):
     return f"""<style>{CSS}</style>
 <div class="gc" id="gc">{grok_body(footer, kv)}</div>
 <script>document.querySelectorAll('#gc .btn').forEach(b=>b.addEventListener('click',()=>{{document.getElementById('gc').classList.add('sent')}}));</script>
-{CONTRAST_JS}"""
+{CONTRAST_JS}{after_tap(o, state)}"""
 
 def main():
     ap = argparse.ArgumentParser(description="Render an order approval card as inline HTML.")
